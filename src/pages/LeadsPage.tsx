@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { IconAlert, IconCheckCircle, IconDownload, IconPlus, IconX } from '../components/Icons';
 import { doName, fetchLeads, profileName } from '../lib/api';
 import { downloadCsv } from '../lib/csv';
 import { inr, normalizeMobile } from '../lib/format';
@@ -8,6 +9,13 @@ import { supabase } from '../lib/supabaseClient';
 import type { AppContext, Lead, LeadPreset, Page } from '../types';
 
 interface Props { ctx: AppContext; preset?: LeadPreset; go: (p: Page) => void }
+
+function stageBadgeClass(l: Lead): string {
+  if (l.is_stale) return 'badge stale';
+  if (l.stage_category === 'won') return 'badge won';
+  if (l.stage_category === 'lost') return 'badge lost';
+  return 'badge';
+}
 
 export default function LeadsPage({ ctx, preset, go }: Props) {
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -69,27 +77,52 @@ export default function LeadsPage({ ctx, preset, go }: Props) {
 
   return (
     <div>
-      <div className="row spread">
-        <h1>{preset?.label ?? 'Leads'} ({filtered.length})</h1>
+      <div className="page-header">
+        <div className="page-header-copy">
+          <div className="page-title-row">
+            <h1>{preset?.label ?? 'Leads'}</h1>
+            <span className="count-pill">{filtered.length}</span>
+          </div>
+          <p className="page-subtitle">Filter, review and export your leads.</p>
+        </div>
         <div className="row">
-          <button type="button" onClick={exportCsv} disabled={filtered.length === 0}>Export CSV</button>
+          <button type="button" onClick={exportCsv} disabled={filtered.length === 0}>
+            <IconDownload size={16} />
+            Export CSV
+          </button>
           {ctx.profile.role === 'agent' && (
             <button type="button" className="primary" onClick={() => setShowForm(!showForm)}>
-              {showForm ? 'Close' : '+ Add lead'}
+              {showForm ? <><IconX size={16} /> Close</> : <><IconPlus size={16} /> Add lead</>}
             </button>
           )}
         </div>
       </div>
-      {error && <p className="error">{error}</p>}
-      {notice && <p>{notice}</p>}
+
+      {error && (
+        <div className="alert alert-error" role="alert">
+          <IconAlert size={16} />
+          <span>{error}</span>
+        </div>
+      )}
+      {notice && (
+        <div className="alert alert-success" role="status">
+          <IconCheckCircle size={16} />
+          <span>{notice}</span>
+        </div>
+      )}
 
       {queued.length > 0 && (
-        <div className="banner">
-          <strong>{queued.length} unsynced lead(s) on this phone.</strong>
+        <div className="banner banner-stack">
+          <div className="row spread">
+            <strong className="row"><IconAlert size={17} /> {queued.length} unsynced lead(s) on this phone.</strong>
+            <button type="button" onClick={() => void sync()}>Sync now</button>
+          </div>
           {queued.map((q) => (
-            <div key={q.idempotency_key} className="row spread">
-              <span>{String(q.payload.name ?? 'Lead')} — {String(q.payload.mobile ?? '')}
-                {q.status === 'conflict' && <span className="error"> ⚠ {q.error}</span>}</span>
+            <div key={q.idempotency_key} className="banner-item">
+              <span>
+                {String(q.payload.name ?? 'Lead')} — {String(q.payload.mobile ?? '')}
+                {q.status === 'conflict' && <span className="error"> · {q.error}</span>}
+              </span>
               {q.status === 'conflict' && (
                 <button type="button" className="danger" onClick={async () => {
                   await removeQueued(q.idempotency_key); await load();
@@ -97,7 +130,6 @@ export default function LeadsPage({ ctx, preset, go }: Props) {
               )}
             </div>
           ))}
-          <button type="button" onClick={() => void sync()}>Sync now</button>
         </div>
       )}
 
@@ -105,59 +137,101 @@ export default function LeadsPage({ ctx, preset, go }: Props) {
         setShowForm(false); setNotice(msg); await load();
       }} />}
 
-      <div className="card filters">
-        <div><label>From date</label><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
-        <div><label>To date</label><input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
-        {ctx.profile.role === 'master_admin' && (
-          <div><label>DO</label><select value={fDo} onChange={(e) => setFDo(e.target.value)}>
-            <option value="">All DOs</option>
-            {ctx.dos.map((d) => <option key={d.id} value={d.id}>{doName(ctx.dos, ctx.profiles, d.id)}</option>)}
-          </select></div>
-        )}
-        {ctx.profile.role !== 'agent' && (
-          <div><label>Agent</label><select value={fAgent} onChange={(e) => setFAgent(e.target.value)}>
-            <option value="">All agents</option>
-            {ctx.profiles.filter((p) => p.role === 'agent').map((p) =>
-              <option key={p.id} value={p.id}>{p.full_name}</option>)}
-          </select></div>
-        )}
-        <div><label>Stage</label><select value={fStage} onChange={(e) => setFStage(e.target.value)}>
-          <option value="">All stages</option>
-          {ctx.stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select></div>
-        <div><label>Product</label><select value={fProduct} onChange={(e) => setFProduct(e.target.value)}>
-          <option value="">All products</option>
-          {ctx.products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select></div>
-        <div><label>Source</label><select value={fSource} onChange={(e) => setFSource(e.target.value)}>
-          <option value="">All sources</option>
-          {ctx.sources.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select></div>
-        <div><label>Area</label><input value={fArea} onChange={(e) => setFArea(e.target.value)} placeholder="Search area" /></div>
-        <div><label>Stale only</label>
-          <input type="checkbox" checked={staleOnly} onChange={(e) => setStaleOnly(e.target.checked)}
-            style={{ width: 'auto', minHeight: 0 }} /></div>
+      <div className="card">
+        <div className="filters">
+          <div>
+            <label htmlFor="f-from">From date</label>
+            <input id="f-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+          </div>
+          <div>
+            <label htmlFor="f-to">To date</label>
+            <input id="f-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+          </div>
+          {ctx.profile.role === 'master_admin' && (
+            <div>
+              <label htmlFor="f-do">DO</label>
+              <select id="f-do" value={fDo} onChange={(e) => setFDo(e.target.value)}>
+                <option value="">All DOs</option>
+                {ctx.dos.map((d) => <option key={d.id} value={d.id}>{doName(ctx.dos, ctx.profiles, d.id)}</option>)}
+              </select>
+            </div>
+          )}
+          {ctx.profile.role !== 'agent' && (
+            <div>
+              <label htmlFor="f-agent">Agent</label>
+              <select id="f-agent" value={fAgent} onChange={(e) => setFAgent(e.target.value)}>
+                <option value="">All agents</option>
+                {ctx.profiles.filter((p) => p.role === 'agent').map((p) =>
+                  <option key={p.id} value={p.id}>{p.full_name}</option>)}
+              </select>
+            </div>
+          )}
+          <div>
+            <label htmlFor="f-stage">Stage</label>
+            <select id="f-stage" value={fStage} onChange={(e) => setFStage(e.target.value)}>
+              <option value="">All stages</option>
+              {ctx.stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="f-product">Product</label>
+            <select id="f-product" value={fProduct} onChange={(e) => setFProduct(e.target.value)}>
+              <option value="">All products</option>
+              {ctx.products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="f-source">Source</label>
+            <select id="f-source" value={fSource} onChange={(e) => setFSource(e.target.value)}>
+              <option value="">All sources</option>
+              {ctx.sources.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="f-area">Area</label>
+            <input id="f-area" value={fArea} onChange={(e) => setFArea(e.target.value)} placeholder="Search area" />
+          </div>
+          <div>
+            <label htmlFor="f-stale">Filter</label>
+            <label className="checkbox-field" htmlFor="f-stale" style={{ margin: 0 }}>
+              <input id="f-stale" type="checkbox" checked={staleOnly} onChange={(e) => setStaleOnly(e.target.checked)} />
+              <span>Stale only</span>
+            </label>
+          </div>
+        </div>
       </div>
 
-      {filtered.length === 0 ? <div className="card">No leads match. Nothing here yet.</div> :
+      {filtered.length === 0 ? (
+        <div className="card">
+          <div className="empty-state">No leads match. Nothing here yet.</div>
+        </div>
+      ) : (
         filtered.map((l) => (
-          <div key={l.id} className="card">
+          <div key={l.id} className="lead-card">
             <div className="row spread">
-              <button type="button" onClick={() => go({ name: 'lead-detail', leadId: l.id })}>
-                <strong>{l.name}</strong>
+              <button
+                type="button"
+                className="link-btn"
+                style={{ fontSize: '0.98rem' }}
+                onClick={() => go({ name: 'lead-detail', leadId: l.id })}
+              >
+                {l.name}
               </button>
-              <span className={`badge ${l.is_stale ? 'stale' : l.stage_category === 'lost' ? 'lost' : ''}`}>
+              <span className={stageBadgeClass(l)}>
                 {l.stage_name}{l.is_stale ? ' · stale' : ''}
               </span>
             </div>
-            <div className="muted">
-              {l.mobile}{l.area ? ` · ${l.area}` : ''} · {profileName(ctx.profiles, l.agent_id)}
-              {l.expected_annual_premium ? ` · expected ${inr(l.expected_annual_premium)}` : ''}
-              {l.actual_annual_premium ? ` · actual ${inr(l.actual_annual_premium)}` : ''}
-              {l.next_follow_up_date ? ` · follow-up ${formatDateIST(l.next_follow_up_date)}` : ''}
+            <div className="lead-meta">
+              <span><strong>{l.mobile}</strong></span>
+              {l.area && <span>Area: <strong>{l.area}</strong></span>}
+              <span>Agent: <strong>{profileName(ctx.profiles, l.agent_id)}</strong></span>
+              {l.expected_annual_premium ? <span>Expected: <strong>{inr(l.expected_annual_premium)}</strong></span> : null}
+              {l.actual_annual_premium ? <span>Actual: <strong>{inr(l.actual_annual_premium)}</strong></span> : null}
+              {l.next_follow_up_date ? <span>Follow-up: <strong>{formatDateIST(l.next_follow_up_date)}</strong></span> : null}
             </div>
           </div>
-        ))}
+        ))
+      )}
     </div>
   );
 }
@@ -228,38 +302,80 @@ export function LeadForm({ ctx, onDone }: { ctx: AppContext; onDone: (msg: strin
 
   return (
     <form className="card" onSubmit={submit}>
-      <h2 style={{ marginTop: 0 }}>New lead</h2>
-      <label>Name *</label>
-      <input value={form.name} onChange={(e) => set('name', e.target.value)} />
-      {errors.name && <p className="error">{errors.name}</p>}
-      <label>Mobile *</label>
-      <input inputMode="tel" value={form.mobile} onChange={(e) => set('mobile', e.target.value)}
-        placeholder="10-digit mobile" />
-      {errors.mobile && <p className="error">{errors.mobile}</p>}
-      <label>Area</label><input value={form.area} onChange={(e) => set('area', e.target.value)} />
-      <label>Occupation</label><input value={form.occupation} onChange={(e) => set('occupation', e.target.value)} />
-      <label>Source</label>
-      <select value={form.source_id} onChange={(e) => set('source_id', e.target.value)}>
-        <option value="">—</option>
-        {ctx.sources.filter((s) => s.is_active).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-      </select>
-      <label>Product interest</label>
-      <select value={form.product_interest_id} onChange={(e) => set('product_interest_id', e.target.value)}>
-        <option value="">—</option>
-        {ctx.products.filter((p) => p.is_active).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-      </select>
-      <label>Expected annual premium (₹)</label>
-      <input inputMode="numeric" type="number" min="0" value={form.expected}
-        onChange={(e) => set('expected', e.target.value)} />
-      <label>Stage</label>
-      <select value={form.stage_id} onChange={(e) => set('stage_id', e.target.value)}>
-        {ctx.stages.filter((s) => s.is_active).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-      </select>
-      <label>Next follow-up</label>
-      <input type="date" value={form.followUp} onChange={(e) => set('followUp', e.target.value)} />
-      <label>Notes</label>
-      <textarea rows={3} value={form.notes} onChange={(e) => set('notes', e.target.value)} />
-      <p><button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save lead'}</button></p>
+      <div className="card-header">
+        <div>
+          <h2>New lead</h2>
+          <p className="card-subtitle">Enter lead details below. Offline leads sync automatically.</p>
+        </div>
+      </div>
+      <div className="form-grid">
+        <div>
+          <label htmlFor="nl-name">Name *</label>
+          <input id="nl-name" value={form.name} onChange={(e) => set('name', e.target.value)} />
+          {errors.name && <p className="error">{errors.name}</p>}
+        </div>
+        <div>
+          <label htmlFor="nl-mobile">Mobile *</label>
+          <input
+            id="nl-mobile"
+            inputMode="tel"
+            value={form.mobile}
+            onChange={(e) => set('mobile', e.target.value)}
+            placeholder="10-digit mobile"
+          />
+          {errors.mobile && <p className="error">{errors.mobile}</p>}
+        </div>
+        <div>
+          <label htmlFor="nl-area">Area</label>
+          <input id="nl-area" value={form.area} onChange={(e) => set('area', e.target.value)} />
+        </div>
+        <div>
+          <label htmlFor="nl-occ">Occupation</label>
+          <input id="nl-occ" value={form.occupation} onChange={(e) => set('occupation', e.target.value)} />
+        </div>
+        <div>
+          <label htmlFor="nl-source">Source</label>
+          <select id="nl-source" value={form.source_id} onChange={(e) => set('source_id', e.target.value)}>
+            <option value="">—</option>
+            {ctx.sources.filter((s) => s.is_active).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="nl-product">Product interest</label>
+          <select id="nl-product" value={form.product_interest_id} onChange={(e) => set('product_interest_id', e.target.value)}>
+            <option value="">—</option>
+            {ctx.products.filter((p) => p.is_active).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="nl-exp">Expected annual premium (₹)</label>
+          <input
+            id="nl-exp"
+            inputMode="numeric"
+            type="number"
+            min="0"
+            value={form.expected}
+            onChange={(e) => set('expected', e.target.value)}
+          />
+        </div>
+        <div>
+          <label htmlFor="nl-stage">Stage</label>
+          <select id="nl-stage" value={form.stage_id} onChange={(e) => set('stage_id', e.target.value)}>
+            {ctx.stages.filter((s) => s.is_active).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="nl-fu">Next follow-up</label>
+          <input id="nl-fu" type="date" value={form.followUp} onChange={(e) => set('followUp', e.target.value)} />
+        </div>
+        <div className="span-2">
+          <label htmlFor="nl-notes">Notes</label>
+          <textarea id="nl-notes" rows={3} value={form.notes} onChange={(e) => set('notes', e.target.value)} />
+        </div>
+      </div>
+      <div className="row" style={{ marginTop: 16 }}>
+        <button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save lead'}</button>
+      </div>
     </form>
   );
 }

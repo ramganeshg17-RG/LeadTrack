@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { IconAlert, IconArrowLeft, IconCheckCircle } from '../components/Icons';
 import { profileName } from '../lib/api';
 import { inr, normalizeMobile } from '../lib/format';
 import { formatDateIST, formatIST } from '../lib/ist';
@@ -37,14 +38,38 @@ export default function LeadDetail({ ctx, leadId, go }: Props) {
   }, [leadId]);
   useEffect(() => { void load(); }, [load]);
 
-  if (error) return <div className="card"><p className="error">{error}</p>
-    <button type="button" onClick={() => go({ name: 'leads' })}>Back to leads</button></div>;
-  if (!lead) return <p>Loading…</p>;
+  if (error && !lead) {
+    return (
+      <div className="card">
+        <div className="alert alert-error" role="alert">
+          <IconAlert size={16} />
+          <span>{error}</span>
+        </div>
+        <button type="button" onClick={() => go({ name: 'leads' })}>
+          <IconArrowLeft size={16} /> Back to leads
+        </button>
+      </div>
+    );
+  }
+  if (!lead) {
+    return (
+      <div className="card">
+        <div className="empty-state">Loading lead details…</div>
+      </div>
+    );
+  }
 
   const stageName = (id: string | null) =>
     id ? ctx.stages.find((s) => s.id === id)?.name ?? '—' : '(new)';
   const targetStage = ctx.stages.find((s) => s.id === stageId);
   const canEdit = ctx.profile.role !== 'agent' || lead.agent_id === ctx.profile.id;
+  const badgeClass = lead.is_stale
+    ? 'badge stale'
+    : lead.stage_category === 'won'
+      ? 'badge won'
+      : lead.stage_category === 'lost'
+        ? 'badge lost'
+        : 'badge';
 
   const saveStage = async (e: FormEvent) => {
     e.preventDefault(); setError(''); setNotice('');
@@ -97,79 +122,201 @@ export default function LeadDetail({ ctx, leadId, go }: Props) {
 
   return (
     <div>
-      <button type="button" onClick={() => go({ name: 'leads' })}>← Leads</button>
+      <div style={{ marginBottom: 14 }}>
+        <button type="button" className="ghost" onClick={() => go({ name: 'leads' })}>
+          <IconArrowLeft size={16} /> Back to Leads
+        </button>
+      </div>
+
       <div className="card">
         <div className="row spread">
-          <h1 style={{ margin: 0 }}>{lead.name}</h1>
-          <span className={`badge ${lead.is_stale ? 'stale' : ''}`}>
+          <h1>{lead.name}</h1>
+          <span className={badgeClass}>
             {lead.stage_name}{lead.is_stale ? ' · stale' : ''}
           </span>
         </div>
-        <p className="muted">
-          {lead.mobile}{lead.area ? ` · ${lead.area}` : ''}{lead.occupation ? ` · ${lead.occupation}` : ''}
-          <br />Agent: {profileName(ctx.profiles, lead.agent_id)} · Added {formatDateIST(lead.created_at)}
-          {lead.expected_annual_premium ? <><br />Expected premium: {inr(lead.expected_annual_premium)}</> : null}
-          {lead.actual_annual_premium ? <><br />Actual premium: {inr(lead.actual_annual_premium)}</> : null}
-          {lead.issued_at ? <><br />Issued: {formatIST(lead.issued_at)}</> : null}
-        </p>
-        {canEdit && <div className="row">
-          {(['name', 'mobile', 'area', 'occupation'] as const).map((f) => (
-            <button key={f} type="button" onClick={() => void editField(f)}>Edit {f}</button>
-          ))}
-        </div>}
-      </div>
-      {error && <p className="error">{error}</p>}
-      {notice && <p>{notice}</p>}
 
-      {canEdit && (
-        <form className="card" onSubmit={saveStage}>
-          <h2 style={{ marginTop: 0 }}>Stage, notes & follow-up</h2>
-          <label>Stage</label>
-          <select value={stageId} onChange={(e) => setStageId(e.target.value)}>
-            {ctx.stages.filter((s) => s.is_active || s.id === lead.stage_id)
-              .map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
-          <label>Actual annual premium (₹){targetStage?.category === 'won' ? ' *' : ''}</label>
-          <input type="number" min="0" inputMode="numeric" value={actual}
-            onChange={(e) => setActual(e.target.value)} />
-          <label>Next follow-up</label>
-          <input type="date" value={followUp} onChange={(e) => setFollowUp(e.target.value)} />
-          <label>Notes</label>
-          <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
-          <p><button type="submit" className="primary">Save changes</button></p>
-        </form>
+        <div className="info-grid">
+          <div>
+            <div className="info-item-label">Mobile</div>
+            <div className="info-item-value">{lead.mobile}</div>
+          </div>
+          {lead.area && (
+            <div>
+              <div className="info-item-label">Area</div>
+              <div className="info-item-value">{lead.area}</div>
+            </div>
+          )}
+          {lead.occupation && (
+            <div>
+              <div className="info-item-label">Occupation</div>
+              <div className="info-item-value">{lead.occupation}</div>
+            </div>
+          )}
+          <div>
+            <div className="info-item-label">Agent</div>
+            <div className="info-item-value">{profileName(ctx.profiles, lead.agent_id)}</div>
+          </div>
+          <div>
+            <div className="info-item-label">Added</div>
+            <div className="info-item-value">{formatDateIST(lead.created_at)}</div>
+          </div>
+          {lead.expected_annual_premium ? (
+            <div>
+              <div className="info-item-label">Expected premium</div>
+              <div className="info-item-value">{inr(lead.expected_annual_premium)}</div>
+            </div>
+          ) : null}
+          {lead.actual_annual_premium ? (
+            <div>
+              <div className="info-item-label">Actual premium</div>
+              <div className="info-item-value">{inr(lead.actual_annual_premium)}</div>
+            </div>
+          ) : null}
+          {lead.issued_at ? (
+            <div>
+              <div className="info-item-label">Issued</div>
+              <div className="info-item-value">{formatIST(lead.issued_at)}</div>
+            </div>
+          ) : null}
+        </div>
+
+        {canEdit && (
+          <div className="row">
+            {(['name', 'mobile', 'area', 'occupation'] as const).map((f) => (
+              <button key={f} type="button" onClick={() => void editField(f)}>Edit {f}</button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {error && (
+        <div className="alert alert-error" role="alert">
+          <IconAlert size={16} />
+          <span>{error}</span>
+        </div>
+      )}
+      {notice && (
+        <div className="alert alert-success" role="status">
+          <IconCheckCircle size={16} />
+          <span>{notice}</span>
+        </div>
       )}
 
-      <div className="card">
-        <h2 style={{ marginTop: 0 }}>Stage history</h2>
-        {history.length === 0 ? <p className="muted">No stage changes yet.</p> : (
-          <ul>{history.map((h) => (
-            <li key={h.id}>
-              {stageName(h.old_stage_id)} → <strong>{stageName(h.new_stage_id)}</strong>
-              {' '}by {profileName(ctx.profiles, h.changed_by)} · {formatIST(h.created_at)}
-            </li>))}
-          </ul>
-        )}
-      </div>
+      <div className="detail-grid">
+        <div className="detail-stack">
+          {canEdit && (
+            <form className="card" onSubmit={saveStage}>
+              <div className="card-header">
+                <h2>Stage, notes &amp; follow-up</h2>
+              </div>
+              <div className="field">
+                <label htmlFor="ld-stage">Stage</label>
+                <select id="ld-stage" value={stageId} onChange={(e) => setStageId(e.target.value)}>
+                  {ctx.stages.filter((s) => s.is_active || s.id === lead.stage_id)
+                    .map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                </select>
+              </div>
+              <div className="form-grid">
+                <div className="field">
+                  <label htmlFor="ld-actual">
+                    Actual annual premium (₹){targetStage?.category === 'won' ? ' *' : ''}
+                  </label>
+                  <input
+                    id="ld-actual"
+                    type="number"
+                    min="0"
+                    inputMode="numeric"
+                    value={actual}
+                    onChange={(e) => setActual(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="ld-fu">Next follow-up</label>
+                  <input
+                    id="ld-fu"
+                    type="date"
+                    value={followUp}
+                    onChange={(e) => setFollowUp(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="field">
+                <label htmlFor="ld-notes">Notes</label>
+                <textarea id="ld-notes" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
+              </div>
+              <button type="submit" className="primary">Save changes</button>
+            </form>
+          )}
 
-      <div className="card">
-        <h2 style={{ marginTop: 0 }}>Visits ({visits.length})</h2>
-        {visits.length === 0 ? <p className="muted">No visits logged yet.</p> : (
-          <ul>{visits.map((v) => (
-            <li key={v.id}>{formatIST(v.visited_at)}
-              {v.outcome ? ` — ${v.outcome}` : ''}{v.notes ? `: ${v.notes}` : ''}</li>))}
-          </ul>
-        )}
-        {canEdit && (
-          <form onSubmit={logVisit}>
-            <label>Visit outcome</label>
-            <input value={visitOutcome} onChange={(e) => setVisitOutcome(e.target.value)}
-              placeholder="e.g. Interested, asked for proposal" />
-            <label>Visit notes</label>
-            <textarea rows={2} value={visitNotes} onChange={(e) => setVisitNotes(e.target.value)} />
-            <p><button type="submit" className="primary">Log visit now</button></p>
-          </form>
-        )}
+          <div className="card">
+            <div className="card-header">
+              <h2>Stage history</h2>
+              <span className="count-pill">{history.length}</span>
+            </div>
+            {history.length === 0 ? (
+              <p className="muted">No stage changes yet.</p>
+            ) : (
+              <ul className="timeline">
+                {history.map((h) => (
+                  <li key={h.id}>
+                    <div>
+                      {stageName(h.old_stage_id)} → <strong>{stageName(h.new_stage_id)}</strong>
+                    </div>
+                    <div className="muted">
+                      by {profileName(ctx.profiles, h.changed_by)} · {formatIST(h.created_at)}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+
+        <div className="card">
+          <div className="card-header">
+            <h2>Visits</h2>
+            <span className="count-pill">{visits.length}</span>
+          </div>
+          {visits.length === 0 ? (
+            <p className="muted" style={{ marginBottom: 16 }}>No visits logged yet.</p>
+          ) : (
+            <ul className="timeline" style={{ marginBottom: 18 }}>
+              {visits.map((v) => (
+                <li key={v.id}>
+                  <div><strong>{formatIST(v.visited_at)}</strong></div>
+                  <div className="muted">
+                    {v.outcome ?? ''}{v.outcome && v.notes ? ' — ' : ''}{v.notes ?? ''}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          {canEdit && (
+            <form onSubmit={logVisit} style={{ paddingTop: 14, borderTop: '1px solid var(--border)' }}>
+              <h3 style={{ marginBottom: 12 }}>Log a visit</h3>
+              <div className="field">
+                <label htmlFor="lv-outcome">Visit outcome</label>
+                <input
+                  id="lv-outcome"
+                  value={visitOutcome}
+                  onChange={(e) => setVisitOutcome(e.target.value)}
+                  placeholder="e.g. Interested, asked for proposal"
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="lv-notes">Visit notes</label>
+                <textarea
+                  id="lv-notes"
+                  rows={2}
+                  value={visitNotes}
+                  onChange={(e) => setVisitNotes(e.target.value)}
+                />
+              </div>
+              <button type="submit" className="primary">Log visit now</button>
+            </form>
+          )}
+        </div>
       </div>
     </div>
   );

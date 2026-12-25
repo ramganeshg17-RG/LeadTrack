@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { IconAlert, IconCalendar, IconCheckCircle } from '../components/Icons';
 import { doName, fetchLeads, profileName } from '../lib/api';
 import { formatIST } from '../lib/ist';
 import { supabase } from '../lib/supabaseClient';
@@ -71,56 +72,116 @@ export default function MeetingsPage({ ctx }: { ctx: AppContext }) {
 
   return (
     <div>
-      <h1>Meetings</h1>
-      {error && <p className="error">{error}</p>}
-      {notice && <p>{notice}</p>}
+      <div className="page-header">
+        <div className="page-header-copy">
+          <div className="page-title-row">
+            <h1>Meetings</h1>
+            <span className="count-pill">{meetings.length}</span>
+          </div>
+          <p className="page-subtitle">Schedule, track and update Development Officer meetings.</p>
+        </div>
+      </div>
+
+      {error && (
+        <div className="alert alert-error" role="alert">
+          <IconAlert size={16} />
+          <span>{error}</span>
+        </div>
+      )}
+      {notice && (
+        <div className="alert alert-success" role="status">
+          <IconCheckCircle size={16} />
+          <span>{notice}</span>
+        </div>
+      )}
 
       {ctx.profile.role === 'agent' && (
         <form className="card" onSubmit={request}>
-          <h2 style={{ marginTop: 0 }}>Request a DO meeting</h2>
-          <label>With</label>
-          <select value={withMaster ? 'master' : 'do'}
-            onChange={(e) => setWithMaster(e.target.value === 'master')}>
-            <option value="do">My Development Officer</option>
-            {masterDo && <option value="master">Master Admin</option>}
-          </select>
-          <label>Lead (optional)</label>
-          <select value={leadId} onChange={(e) => setLeadId(e.target.value)}>
-            <option value="">—</option>
-            {leads.map((l) => <option key={l.id} value={l.id}>{l.name} ({l.mobile})</option>)}
-          </select>
-          <label>Date & time</label>
-          <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
-          <p><button type="submit" className="primary">Send request</button></p>
+          <div className="card-header">
+            <div>
+              <h2>Request a DO meeting</h2>
+              <p className="card-subtitle">Choose who to meet, an optional lead, and a preferred time.</p>
+            </div>
+          </div>
+          <div className="form-grid">
+            <div>
+              <label htmlFor="m-with">With</label>
+              <select
+                id="m-with"
+                value={withMaster ? 'master' : 'do'}
+                onChange={(e) => setWithMaster(e.target.value === 'master')}
+              >
+                <option value="do">My Development Officer</option>
+                {masterDo && <option value="master">Master Admin</option>}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="m-when">Date &amp; time</label>
+              <input id="m-when" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
+            </div>
+            <div className="span-2">
+              <label htmlFor="m-lead">Lead (optional)</label>
+              <select id="m-lead" value={leadId} onChange={(e) => setLeadId(e.target.value)}>
+                <option value="">—</option>
+                {leads.map((l) => <option key={l.id} value={l.id}>{l.name} ({l.mobile})</option>)}
+              </select>
+            </div>
+          </div>
+          <div className="row" style={{ marginTop: 16 }}>
+            <button type="submit" className="primary">
+              <IconCalendar size={16} /> Send request
+            </button>
+          </div>
         </form>
       )}
 
-      {meetings.length === 0 ? <div className="card">No meeting requests yet.</div> :
-        meetings.map((m) => (
-          <div key={m.id} className="card">
-            <div className="row spread">
-              <strong>{profileName(ctx.profiles, m.agent_id)} → {doName(ctx.dos, ctx.profiles, m.requested_do_id)}</strong>
-              <span className="badge">{m.status}</span>
-            </div>
-            <div className="muted">
-              Requested for {formatIST(m.requested_for)}
-              {m.rescheduled_to ? <><br />Rescheduled to {formatIST(m.rescheduled_to)}</> : null}
-              {m.decline_reason ? <><br />Decline reason: {m.decline_reason}</> : null}
-              {m.outcome ? <><br />Outcome: {m.outcome} ({formatIST(m.completed_at)})</> : null}
-            </div>
-            <div className="row" style={{ marginTop: 8 }}>
-              {isHandler && (m.status === 'pending' || m.status === 'rescheduled') && <>
-                <button type="button" className="primary" onClick={() => void act(m, 'accept')}>Accept</button>
-                <button type="button" onClick={() => void act(m, 'reschedule')}>Reschedule</button>
-                <button type="button" className="danger" onClick={() => void act(m, 'decline')}>Decline</button>
-              </>}
-              {isHandler && m.status === 'accepted' &&
-                <button type="button" className="primary" onClick={() => void act(m, 'complete')}>Mark completed</button>}
-              {!isHandler && m.status === 'pending' &&
-                <button type="button" className="danger" onClick={() => void act(m, 'cancel')}>Cancel request</button>}
-            </div>
+      {meetings.length === 0 ? (
+        <div className="card">
+          <div className="empty-state">
+            <div className="empty-state-icon"><IconCalendar size={20} /></div>
+            <div>No meeting requests yet.</div>
           </div>
-        ))}
+        </div>
+      ) : (
+        meetings.map((m) => (
+          <div key={m.id} className="lead-card">
+            <div className="row spread">
+              <strong style={{ color: 'var(--text)' }}>
+                {profileName(ctx.profiles, m.agent_id)} → {doName(ctx.dos, ctx.profiles, m.requested_do_id)}
+              </strong>
+              <span className={`badge ${m.status}`}>{m.status}</span>
+            </div>
+            <div className="lead-meta" style={{ flexDirection: 'column', gap: 4 }}>
+              <span>Requested for <strong>{formatIST(m.requested_for)}</strong></span>
+              {m.rescheduled_to ? <span>Rescheduled to <strong>{formatIST(m.rescheduled_to)}</strong></span> : null}
+              {m.decline_reason ? <span>Decline reason: <strong>{m.decline_reason}</strong></span> : null}
+              {m.outcome ? <span>Outcome: <strong>{m.outcome}</strong> ({formatIST(m.completed_at)})</span> : null}
+            </div>
+            {(isHandler && (m.status === 'pending' || m.status === 'rescheduled' || m.status === 'accepted'))
+              || (!isHandler && m.status === 'pending') ? (
+              <div className="row" style={{ marginTop: 12 }}>
+                {isHandler && (m.status === 'pending' || m.status === 'rescheduled') && (
+                  <>
+                    <button type="button" className="primary" onClick={() => void act(m, 'accept')}>Accept</button>
+                    <button type="button" onClick={() => void act(m, 'reschedule')}>Reschedule</button>
+                    <button type="button" className="danger" onClick={() => void act(m, 'decline')}>Decline</button>
+                  </>
+                )}
+                {isHandler && m.status === 'accepted' && (
+                  <button type="button" className="primary" onClick={() => void act(m, 'complete')}>
+                    Mark completed
+                  </button>
+                )}
+                {!isHandler && m.status === 'pending' && (
+                  <button type="button" className="danger" onClick={() => void act(m, 'cancel')}>
+                    Cancel request
+                  </button>
+                )}
+              </div>
+            ) : null}
+          </div>
+        ))
+      )}
     </div>
   );
 }

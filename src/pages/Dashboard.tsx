@@ -1,10 +1,32 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import {
+  IconAlert,
+  IconCalendar,
+  IconCheckCircle,
+  IconChevronLeft,
+  IconChevronRight,
+  IconFileCheck,
+  IconRupee,
+  IconUsers,
+} from '../components/Icons';
 import { fetchActuals, fetchLeads, fetchTargets, profileName } from '../lib/api';
 import { inr, num, pct } from '../lib/format';
 import { addMonths, istMonthStart, monthLabel } from '../lib/ist';
-import type { AppContext, Lead, MonthlyActual, MonthlyTarget, Page } from '../types';
+import type { AppContext, Lead, MonthlyActual, MonthlyTarget, Page, Role } from '../types';
 
 interface Props { ctx: AppContext; go: (p: Page) => void }
+
+function roleLabel(role: Role): string {
+  if (role === 'master_admin') return 'Master Admin';
+  if (role === 'admin') return 'Development Officer';
+  return 'Agent';
+}
+
+function pctChipClass(value: number): string {
+  if (value >= 100) return 'pct-chip good';
+  if (value >= 50) return 'pct-chip mid';
+  return 'pct-chip';
+}
 
 export default function Dashboard({ ctx, go }: Props) {
   const [month, setMonth] = useState(istMonthStart());
@@ -45,98 +67,280 @@ export default function Dashboard({ ctx, go }: Props) {
   }));
   const maxFunnel = Math.max(1, ...funnel.map((f) => f.count));
 
-  const metric = (label: string, actual: number, target: number, onClick?: () => void) => (
-    <button type="button" className="card metric" onClick={onClick} disabled={!onClick}>
-      <span className="muted">{label}</span>
-      <span className="big">{actual} <span className="muted">/ {target}</span></span>
-      <span>{pct(actual, target)}% of target</span>
-      <div className="bar"><div style={{ width: `${Math.min(100, pct(actual, target))}%` }} /></div>
-    </button>
-  );
+  const metric = (
+    label: string,
+    actual: number,
+    target: number,
+    icon: ReactNode,
+    tone: string,
+    onClick?: () => void,
+  ) => {
+    const p = pct(actual, target);
+    return (
+      <button type="button" className="metric" onClick={onClick} disabled={!onClick}>
+        <div className="metric-top">
+          <span className="metric-label">{label}</span>
+          <span className={`metric-icon ${tone}`}>{icon}</span>
+        </div>
+        <span className="big">
+          {actual} <span className="denom">/ {target}</span>
+        </span>
+        <span className="metric-foot">{p}% of target</span>
+        <div className="bar">
+          <div style={{ width: `${Math.min(100, p)}%` }} />
+        </div>
+      </button>
+    );
+  };
+
+  const premActual = sum('premA');
+  const premTarget = sum('premT');
+  const premPct = pct(premActual, premTarget);
 
   return (
     <div>
-      <div className="row spread">
-        <h1>{title}</h1>
-        <div className="row">
-          <button type="button" onClick={() => setMonth(addMonths(month, -1))}>‹</button>
-          <strong>{monthLabel(month)}</strong>
-          <button type="button" onClick={() => setMonth(addMonths(month, 1))}>›</button>
+      <div className="page-header">
+        <div className="page-header-copy">
+          <div className="page-title-row">
+            <h1>Welcome back, {ctx.profile.full_name}</h1>
+            <span className="badge role">{roleLabel(ctx.profile.role)}</span>
+          </div>
+          <p className="page-subtitle">
+            {title} overview · Monthly targets and actuals follow IST.
+          </p>
+        </div>
+
+        <div className="month-stepper" role="group" aria-label="Select month">
+          <button
+            type="button"
+            onClick={() => setMonth(addMonths(month, -1))}
+            aria-label="Previous month"
+          >
+            <IconChevronLeft size={16} />
+          </button>
+          <span className="month-stepper-label">{monthLabel(month)}</span>
+          <button
+            type="button"
+            onClick={() => setMonth(addMonths(month, 1))}
+            aria-label="Next month"
+          >
+            <IconChevronRight size={16} />
+          </button>
         </div>
       </div>
-      <p className="muted">Welcome, {ctx.profile.full_name} ({ctx.profile.role.replace('_', ' ')}). Months follow IST.</p>
-      {error && <p className="error">{error}</p>}
+
+      {error && (
+        <div className="alert alert-error" role="alert">
+          <IconAlert size={16} />
+          <span>{error}</span>
+        </div>
+      )}
 
       <div className="grid">
-        {metric('Leads added', sum('leadsA'), sum('leadsT'), () =>
-          go({ name: 'leads', preset: { month, metric: 'leads', label: `Leads added in ${monthLabel(month)}` } }))}
-        {metric('Meetings held', sum('meetA'), sum('meetT'))}
-        {metric('Policies issued', sum('polA'), sum('polT'), () =>
-          go({ name: 'leads', preset: { month, metric: 'policies', label: `Policies issued in ${monthLabel(month)}` } }))}
-        <button type="button" className="card metric" onClick={() =>
-          go({ name: 'leads', preset: { month, metric: 'policies', label: `Premium in ${monthLabel(month)}` } })}>
-          <span className="muted">Actual premium</span>
-          <span className="big">{inr(sum('premA'))}</span>
-          <span>{pct(sum('premA'), sum('premT'))}% of {inr(sum('premT'))}</span>
-          <div className="bar"><div style={{ width: `${Math.min(100, pct(sum('premA'), sum('premT')))}%` }} /></div>
+        {metric(
+          'Leads added',
+          sum('leadsA'),
+          sum('leadsT'),
+          <IconUsers size={17} />,
+          '',
+          () => go({ name: 'leads', preset: { month, metric: 'leads', label: `Leads added in ${monthLabel(month)}` } }),
+        )}
+        {metric(
+          'Meetings held',
+          sum('meetA'),
+          sum('meetT'),
+          <IconCalendar size={17} />,
+          'indigo',
+        )}
+        {metric(
+          'Policies issued',
+          sum('polA'),
+          sum('polT'),
+          <IconFileCheck size={17} />,
+          'green',
+          () => go({ name: 'leads', preset: { month, metric: 'policies', label: `Policies issued in ${monthLabel(month)}` } }),
+        )}
+        <button
+          type="button"
+          className="metric"
+          onClick={() => go({ name: 'leads', preset: { month, metric: 'policies', label: `Premium in ${monthLabel(month)}` } })}
+        >
+          <div className="metric-top">
+            <span className="metric-label">Actual premium</span>
+            <span className="metric-icon green"><IconRupee size={17} /></span>
+          </div>
+          <span className="big">{inr(premActual)}</span>
+          <span className="metric-foot">{premPct}% of {inr(premTarget)}</span>
+          <div className="bar green">
+            <div style={{ width: `${Math.min(100, premPct)}%` }} />
+          </div>
         </button>
       </div>
 
-      <div className="card">
-        <div className="row spread">
-          <h2 style={{ margin: 0 }}>Stale leads ({stale.length})</h2>
-          <button type="button" onClick={() => go({ name: 'leads', preset: { staleOnly: true, label: 'Stale leads' } })}>
-            View all
-          </button>
+      <div className="dashboard-split">
+        <div className="card">
+          <div className="card-header">
+            <div>
+              <h2>Conversion funnel</h2>
+              <p className="card-subtitle">Active lead distribution by stage</p>
+            </div>
+            <span className="count-pill">{leads.length} total</span>
+          </div>
+          {funnel.every((f) => f.count === 0) ? (
+            <div className="empty-state">No leads yet.</div>
+          ) : (
+            <div className="funnel-list">
+              {funnel.map((f) => (
+                <div key={f.stage.id} className="funnel-row">
+                  <span className="funnel-label" title={f.stage.name}>{f.stage.name}</span>
+                  <div className={`bar ${f.stage.category === 'won' ? 'won' : f.stage.category === 'lost' ? 'lost' : ''}`}>
+                    <div style={{ width: `${(f.count / maxFunnel) * 100}%` }} />
+                  </div>
+                  <span className="funnel-count">{f.count}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
-        <p className="muted">Open leads with no stage change, note, visit or follow-up update for 14 days.</p>
-        {stale.length === 0 ? <p>No stale leads. 🎉</p> : (
-          <ul>{stale.slice(0, 5).map((l) => (
-            <li key={l.id}>
-              <button type="button" onClick={() => go({ name: 'lead-detail', leadId: l.id })}>{l.name}</button>
-              {' '}<span className="badge stale">stale</span> <span className="muted">{l.stage_name}</span>
-            </li>))}
-          </ul>
+
+        <div className="card">
+          <div className="card-header">
+            <div>
+              <div className="row">
+                <h2>Stale leads</h2>
+                <span className={`badge ${stale.length > 0 ? 'stale' : 'won'}`}>{stale.length}</span>
+              </div>
+              <p className="card-subtitle">Open leads with no activity for 14 days</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => go({ name: 'leads', preset: { staleOnly: true, label: 'Stale leads' } })}
+            >
+              View all
+            </button>
+          </div>
+          {stale.length === 0 ? (
+            <div className="empty-state">
+              <div className="empty-state-icon"><IconCheckCircle size={20} /></div>
+              <div>No stale leads. Everything is up to date.</div>
+            </div>
+          ) : (
+            <ul className="clean-list">
+              {stale.slice(0, 5).map((l) => (
+                <li key={l.id} className="clean-list-item">
+                  <button
+                    type="button"
+                    className="link-btn"
+                    onClick={() => go({ name: 'lead-detail', leadId: l.id })}
+                  >
+                    {l.name}
+                  </button>
+                  <span className="row">
+                    <span className="muted">{l.stage_name}</span>
+                    <span className="badge stale">stale</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-header">
+          <div>
+            <h2>Target vs actual by agent</h2>
+            <p className="card-subtitle">Monthly performance breakdown for {monthLabel(month)}</p>
+          </div>
+        </div>
+        {rows.length === 0 ? (
+          <div className="empty-state">No agents yet.</div>
+        ) : (
+          <div className="scroll-x">
+            <table>
+              <thead>
+                <tr>
+                  <th>Agent</th>
+                  <th>Leads</th>
+                  <th>Meetings</th>
+                  <th>Policies</th>
+                  <th>Premium</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => {
+                  const lp = pct(r.leadsA, r.leadsT);
+                  const mp = pct(r.meetA, r.meetT);
+                  const pp = pct(r.polA, r.polT);
+                  const prp = pct(r.premA, r.premT);
+                  return (
+                    <tr key={r.id}>
+                      <td>
+                        <button
+                          type="button"
+                          className="link-btn"
+                          onClick={() => go({ name: 'leads', preset: { agentId: r.id, label: `${r.name}'s leads` } })}
+                        >
+                          {r.name}
+                        </button>
+                      </td>
+                      <td>
+                        {r.leadsA}/{r.leadsT}
+                        <span className={pctChipClass(lp)}>{lp}%</span>
+                      </td>
+                      <td>
+                        {r.meetA}/{r.meetT}
+                        <span className={pctChipClass(mp)}>{mp}%</span>
+                      </td>
+                      <td>
+                        {r.polA}/{r.polT}
+                        <span className={pctChipClass(pp)}>{pp}%</span>
+                      </td>
+                      <td>
+                        {inr(r.premA)} / {inr(r.premT)}
+                        <span className={pctChipClass(prp)}>{prp}%</span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
-      <h2>Target vs actual by agent</h2>
-      {rows.length === 0 ? <div className="card">No agents yet.</div> : (
-        <div className="card scroll-x"><table>
-          <thead><tr><th>Agent</th><th>Leads</th><th>Meetings</th><th>Policies</th><th>Premium</th></tr></thead>
-          <tbody>{rows.map((r) => (
-            <tr key={r.id}>
-              <td><button type="button" onClick={() => go({ name: 'leads', preset: { agentId: r.id, label: `${r.name}'s leads` } })}>{r.name}</button></td>
-              <td>{r.leadsA}/{r.leadsT} ({pct(r.leadsA, r.leadsT)}%)</td>
-              <td>{r.meetA}/{r.meetT} ({pct(r.meetA, r.meetT)}%)</td>
-              <td>{r.polA}/{r.polT} ({pct(r.polA, r.polT)}%)</td>
-              <td>{inr(r.premA)}/{inr(r.premT)} ({pct(r.premA, r.premT)}%)</td>
-            </tr>))}
-          </tbody>
-        </table></div>
-      )}
-
-      <h2>Conversion funnel</h2>
-      <div className="card">
-        {funnel.every((f) => f.count === 0) ? <p className="muted">No leads yet.</p> :
-          funnel.map((f) => (
-            <div key={f.stage.id} className="row" style={{ margin: '6px 0' }}>
-              <span style={{ minWidth: 140 }}>{f.stage.name}</span>
-              <div className="bar" style={{ flex: 1 }}>
-                <div style={{ width: `${(f.count / maxFunnel) * 100}%` }} />
-              </div>
-              <strong>{f.count}</strong>
-            </div>
-          ))}
-      </div>
-
       {ctx.profile.role !== 'agent' && ranking.length > 1 && (
-        <>
-          <h2>Agent ranking (policies vs target)</h2>
-          <div className="card"><ol style={{ margin: 0, paddingLeft: 20 }}>
-            {ranking.map((r) => <li key={r.id}>{r.name} — {r.polA} issued, {pct(r.polA, r.polT)}% of target</li>)}
-          </ol></div>
-        </>
+        <div className="card">
+          <div className="card-header">
+            <div>
+              <h2>Agent ranking</h2>
+              <p className="card-subtitle">Ranked by policies issued vs monthly target</p>
+            </div>
+          </div>
+          <ul className="clean-list">
+            {ranking.map((r, idx) => {
+              const pp = pct(r.polA, r.polT);
+              return (
+                <li key={r.id} className="clean-list-item">
+                  <div className="row" style={{ gap: 12 }}>
+                    <span className={`rank-num${idx === 0 ? ' top' : ''}`}>{idx + 1}</span>
+                    <button
+                      type="button"
+                      className="link-btn"
+                      onClick={() => go({ name: 'leads', preset: { agentId: r.id, label: `${r.name}'s leads` } })}
+                    >
+                      {r.name}
+                    </button>
+                  </div>
+                  <div className="row" style={{ gap: 12 }}>
+                    <span className="muted">{r.polA} issued</span>
+                    <span className={pctChipClass(pp)}>{pp}% of target</span>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
     </div>
   );
